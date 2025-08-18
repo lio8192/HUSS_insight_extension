@@ -118,17 +118,22 @@ function analyzeNewsArticles() {
                 // 로딩 인디케이터 표시
                 showLoadingIndicator(titleElement);
                 
-                // 비동기로 분석 수행
-                setTimeout(() => {
-                    try {
-                        const analysis = analyzeTitle(title);
-                        debugLog(`분석 완료 [${index}]:`, analysis);
-                        showAnalysisResult(titleElement, analysis);
-                    } catch (error) {
-                        debugLog(`분석 오류 [${index}]:`, error);
-                        removeLoadingIndicator(titleElement);
-                    }
-                }, Math.random() * 1000 + 500);
+                            // 네이버뉴스 링크 추출 및 분석 수행
+            setTimeout(async () => {
+                try {
+                    // 네이버뉴스 링크 추출
+                    const newsUrl = extractNaverNewsUrl(titleElement);
+                    debugLog(`네이버뉴스 URL 추출 [${index}]:`, newsUrl);
+                    
+                    // 분석 API 호출 (현재는 데모용 랜덤 결과)
+                    const analysis = await analyzeWithAPI(title, newsUrl);
+                    debugLog(`분석 완료 [${index}]:`, analysis);
+                    showAnalysisResult(titleElement, analysis);
+                } catch (error) {
+                    debugLog(`분석 오류 [${index}]:`, error);
+                    removeLoadingIndicator(titleElement);
+                }
+            }, Math.random() * 1000 + 500);
             } else {
                 debugLog(`제목이 너무 짧음 [${index}]: "${title}"`);
             }
@@ -253,8 +258,8 @@ function showAnalysisResult(titleElement, analysis) {
         titleElement.appendChild(indicator);
         debugLog('분석 결과 표시 완료');
         
-        // 분석 결과를 히스토리에 저장
-        saveToHistory(titleElement.textContent.trim(), analysis.clickbaitScore);
+        // 분석 결과를 히스토리에 저장 (네이버뉴스 URL 포함)
+        saveToHistory(titleElement.textContent.trim(), analysis.clickbaitScore, analysis.newsUrl);
         
     } catch (error) {
         debugLog('분석 결과 표시 오류:', error);
@@ -292,77 +297,138 @@ function observePageChanges() {
     });
 }
 
-function analyzeTitle(title) {
-    debugLog(`제목 분석 시작: ${title}`);
-    
+// 네이버뉴스 URL 추출 함수
+function extractNaverNewsUrl(titleElement) {
     try {
-        // 감정적/선동적 키워드 감지
-        const emotionalKeywords = [
-            '충격', '경악', '발칵', '논란', '폭로', '실화', '대박', '헐',
-            '미쳤다', '완전', '진짜', '레전드', '역대급', '최초', '최악',
-            '긴급', '속보', '단독', '특종', '화제', '이슈', '놀라운', '깜짝',
-            '대반전', '반전', '폭발적', '엄청난', '상상초월', '믿기지않는'
+        // 제목 요소에서 상위로 올라가면서 뉴스 컨테이너 찾기
+        let currentElement = titleElement;
+        let newsContainer = null;
+        
+        // 최대 10단계까지 상위 요소 탐색
+        for (let i = 0; i < 10; i++) {
+            currentElement = currentElement.parentElement;
+            if (!currentElement) break;
+            
+            // 네이버뉴스 링크가 포함된 Profile 컴포넌트 찾기
+            const profileElement = currentElement.querySelector('[data-sds-comp="Profile"]');
+            if (profileElement) {
+                newsContainer = profileElement;
+                break;
+            }
+        }
+        
+        if (!newsContainer) {
+            debugLog('뉴스 컨테이너를 찾을 수 없음');
+            return null;
+        }
+        
+        // 네이버뉴스 링크 추출 (여러 패턴 시도)
+        const naverNewsSelectors = [
+            'a[href*="n.news.naver.com"]',           // 네이버뉴스 직접 링크
+            'a[href*="news.naver.com"]',             // 네이버뉴스 일반 링크
+            'a[href*="naver.com"][href*="news"]',    // 네이버 뉴스 포함 링크
+            'a[href*="mnews"]'                       // 모바일 뉴스 링크
         ];
         
-        // 클릭베이트 점수 계산
-        let clickbaitScore = 0;
-        
-        // 제목 길이 점수
-        if (title.length > 30) clickbaitScore += 15;
-        if (title.length > 50) clickbaitScore += 15;
-        
-        // 감정적 키워드 점수
-        const foundKeywords = emotionalKeywords.filter(keyword => title.includes(keyword));
-        clickbaitScore += foundKeywords.length * 12;
-        
-        // 특수 문자 점수
-        const specialChars = (title.match(/[!?]{2,}|\.{3,}/g) || []).length;
-        clickbaitScore += specialChars * 10;
-        
-        // 숫자와 순위 표현
-        if (title.match(/\d+위|TOP\s*\d+|순위|\d+선/i)) clickbaitScore += 10;
-        
-        // 의문문/명령문
-        if (title.includes('?') || title.match(/~하세요|~해보세요|~하라/)) clickbaitScore += 8;
-        
-        // 허위정보 위험도 계산
-        let misinformationScore = Math.floor(Math.random() * 30); // 기본 랜덤 (0-30)
-        
-        // 감정적 키워드가 많으면 위험도 증가
-        misinformationScore += foundKeywords.length * 8;
-        
-        // 특정 패턴이 있으면 위험도 증가
-        if (title.match(/카더라|소문|추측|~것으로 보인다|~할 것이다/)) {
-            misinformationScore += 20;
+        let naverNewsUrl = null;
+        for (const selector of naverNewsSelectors) {
+            const linkElement = newsContainer.querySelector(selector);
+            if (linkElement && linkElement.href) {
+                naverNewsUrl = linkElement.href;
+                debugLog(`네이버뉴스 링크 발견 (${selector}):`, naverNewsUrl);
+                break;
+            }
         }
         
-        // 정치/사회 이슈 관련
-        if (title.match(/정치|정부|대통령|국회|선거|정당/)) {
-            misinformationScore += 10;
-        }
-        
-        // 최대값 제한
-        clickbaitScore = Math.min(clickbaitScore, 100);
-        misinformationScore = Math.min(misinformationScore, 100);
-        
-        const result = {
-            clickbaitScore,
-            misinformationScore,
-            foundKeywords
-        };
-        
-        debugLog(`분석 완료:`, result);
-        return result;
+        return naverNewsUrl;
         
     } catch (error) {
-        debugLog('제목 분석 오류:', error);
-        // 기본값 반환
+        debugLog('네이버뉴스 URL 추출 오류:', error);
+        return null;
+    }
+}
+
+// 분석 API 호출 함수 (현재는 데모용)
+async function analyzeWithAPI(title, newsUrl) {
+    debugLog(`API 분석 시작 - 제목: ${title}, URL: ${newsUrl}`);
+    
+    try {
+        // TODO: 실제 분석 API 호출 구현
+        // const response = await fetch('/api/analyze', {
+        //     method: 'POST',
+        //     headers: {
+        //         'Content-Type': 'application/json'
+        //     },
+        //     body: JSON.stringify({
+        //         title: title,
+        //         url: newsUrl
+        //     })
+        // });
+        // const result = await response.json();
+        
+        // 현재는 데모용 랜덤 결과 생성
+        const demoResult = generateDemoAnalysis(title, newsUrl);
+        
+        // API 호출 시뮬레이션을 위한 딜레이
+        await new Promise(resolve => setTimeout(resolve, 300 + Math.random() * 700));
+        
+        debugLog('API 분석 완료:', demoResult);
+        return demoResult;
+        
+    } catch (error) {
+        debugLog('API 분석 오류:', error);
+        
+        // 오류 시 기본값 반환
         return {
             clickbaitScore: 50,
             misinformationScore: 50,
-            foundKeywords: []
+            foundKeywords: [],
+            error: true
         };
     }
+}
+
+// 데모용 분석 결과 생성 함수
+function generateDemoAnalysis(title, newsUrl) {
+    // 제목 기반 간단한 분석으로 좀 더 현실적인 결과 생성
+    let baseScore = 20; // 기본 점수
+    
+    // 감정적 키워드 체크
+    const emotionalKeywords = [
+        '충격', '경악', '발칵', '논란', '폭로', '실화', '대박', '헐',
+        '미쳤다', '완전', '진짜', '레전드', '역대급', '최초', '최악',
+        '긴급', '속보', '단독', '특종', '화제', '이슈', '놀라운', '깜짝',
+        '대반전', '반전', '폭발적', '엄청난', '상상초월', '믿기지않는'
+    ];
+    
+    const foundKeywords = emotionalKeywords.filter(keyword => title.includes(keyword));
+    baseScore += foundKeywords.length * 15;
+    
+    // 제목 길이에 따른 점수
+    if (title.length > 40) baseScore += 10;
+    if (title.length > 60) baseScore += 10;
+    
+    // 특수문자 체크
+    const specialChars = (title.match(/[!?]{2,}|\.{3,}/g) || []).length;
+    baseScore += specialChars * 8;
+    
+    // 숫자/순위 표현
+    if (title.match(/\d+위|TOP\s*\d+|순위|\d+선/i)) baseScore += 12;
+    
+    // 의문문
+    if (title.includes('?')) baseScore += 8;
+    
+    // 랜덤 요소 추가 (±15점)
+    const randomFactor = Math.floor(Math.random() * 31) - 15;
+    const finalScore = Math.max(0, Math.min(100, baseScore + randomFactor));
+    
+    return {
+        clickbaitScore: finalScore,
+        misinformationScore: Math.floor(Math.random() * 40), // 허위정보는 랜덤
+        foundKeywords: foundKeywords,
+        newsUrl: newsUrl,
+        analyzedAt: new Date().toISOString()
+    };
 }
 
 function getScoreLevel(score) {
@@ -384,12 +450,13 @@ function getMisinfoDescription(score) {
 }
 
 // 분석 결과를 백그라운드에 저장 (선택적)
-function saveToHistory(title, clickbaitScore) {
+function saveToHistory(title, clickbaitScore, newsUrl) {
     try {
         chrome.runtime.sendMessage({
             action: 'saveAnalysis',
             data: {
                 url: window.location.href,
+                newsUrl: newsUrl, // 네이버뉴스 URL 추가
                 title: title,
                 clickbaitScore: clickbaitScore
             }

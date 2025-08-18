@@ -27,6 +27,7 @@ async function saveAnalysisResult(data) {
         
         history.push({
             url: data.url,
+            newsUrl: data.newsUrl, // 네이버뉴스 URL 저장
             title: data.title,
             clickbaitScore: data.clickbaitScore,
             timestamp: Date.now()
