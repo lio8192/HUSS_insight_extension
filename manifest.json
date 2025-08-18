@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "HUSS - 네이버 뉴스 클릭베이트 분석기",
+  "version": "1.0",
+  "description": "네이버 뉴스의 클릭베이트 지수를 실시간으로 분석하여 표시합니다.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.naver.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["*://*.naver.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_end"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+} 
