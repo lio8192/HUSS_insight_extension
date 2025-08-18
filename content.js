@@ -247,6 +247,10 @@ function showAnalysisResult(titleElement, analysis) {
             align-items: flex-start;
             margin-left: 8px;
             flex-shrink: 0;
+            flex-basis: auto;
+            max-width: none;
+            position: relative;
+            z-index: 1000;
         `;
         
         const clickbaitLevel = getScoreLevel(analysis.clickbaitScore);
@@ -277,7 +281,11 @@ function showAnalysisResult(titleElement, analysis) {
             vertical-align: top;
             white-space: nowrap;
             flex-shrink: 0;
+            flex-basis: auto;
+            max-width: none;
             box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            position: relative;
+            z-index: 999;
         `;
         
         clickbaitBadge.innerHTML = `${analysis.clickbaitScore}%`;
@@ -295,25 +303,85 @@ function showAnalysisResult(titleElement, analysis) {
         
         indicator.appendChild(clickbaitBadge);
         
-        // 제목 컨테이너의 레이아웃 개선 (제목 잘림 방지)
+        // 제목 컨테이너의 레이아웃 개선 (매우 긴 제목도 잘림 방지)
+        let targetContainer = titleElement;
+        let attempts = 0;
+        const maxAttempts = 5;
+        
+        // 상위 컨테이너들을 순회하면서 적절한 레이아웃 컨테이너 찾기
+        while (targetContainer && attempts < maxAttempts) {
+            const parent = targetContainer.parentElement;
+            if (!parent) break;
+            
+            // 너비 제한이 있는 컨테이너 찾기
+            const computedStyle = window.getComputedStyle(parent);
+            if (computedStyle.width && computedStyle.width !== 'auto' && 
+                !computedStyle.width.includes('100%')) {
+                targetContainer = parent;
+                break;
+            }
+            
+            targetContainer = parent;
+            attempts++;
+        }
+        
+        // 찾은 컨테이너와 그 하위 요소들에 레이아웃 적용
+        if (targetContainer && targetContainer !== titleElement) {
+            // 최상위 컨테이너 스타일 설정
+            targetContainer.style.cssText = `
+                display: flex !important;
+                flex-direction: column !important;
+                width: 100% !important;
+                max-width: none !important;
+                overflow: visible !important;
+            `;
+            
+            // 중간 컨테이너들 스타일 설정
+            let currentElement = titleElement;
+            while (currentElement && currentElement !== targetContainer) {
+                const parentEl = currentElement.parentElement;
+                if (parentEl && parentEl !== targetContainer) {
+                    parentEl.style.cssText = `
+                        display: flex !important;
+                        flex-direction: row !important;
+                        align-items: flex-start !important;
+                        flex-wrap: wrap !important;
+                        width: 100% !important;
+                        max-width: none !important;
+                        overflow: visible !important;
+                    `;
+                }
+                currentElement = parentEl;
+            }
+        }
+        
+        // 제목 요소의 직접 부모 컨테이너 설정
         const titleContainer = titleElement.parentElement;
         if (titleContainer) {
-            // 부모 컨테이너를 flex로 설정하여 제목과 인디케이터가 함께 표시되도록
             titleContainer.style.cssText = `
                 display: flex !important;
                 align-items: flex-start !important;
-                flex-wrap: nowrap !important;
+                flex-wrap: wrap !important;
                 width: 100% !important;
-            `;
-            
-            // 제목 요소가 줄어들 수 있도록 설정
-            titleElement.style.cssText = `
-                flex: 1 1 auto !important;
-                min-width: 0 !important;
-                word-wrap: break-word !important;
-                overflow-wrap: break-word !important;
+                max-width: none !important;
+                overflow: visible !important;
+                gap: 4px !important;
             `;
         }
+        
+        // 제목 요소 자체 스타일 설정
+        titleElement.style.cssText = `
+            flex: 1 1 auto !important;
+            min-width: 0 !important;
+            max-width: none !important;
+            width: auto !important;
+            word-wrap: break-word !important;
+            overflow-wrap: break-word !important;
+            white-space: normal !important;
+            text-overflow: clip !important;
+            overflow: visible !important;
+            display: inline !important;
+        `;
         
         titleElement.appendChild(indicator);
         debugLog('분석 결과 표시 완료');
