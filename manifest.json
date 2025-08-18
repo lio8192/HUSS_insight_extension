@@ -7,7 +7,8 @@
     "storage"
   ],
   "host_permissions": [
-    "*://*.naver.com/*"
+    "*://*.naver.com/*",
+    "http://210.119.33.7:4610/*"
   ],
   "content_scripts": [
     {

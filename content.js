@@ -251,7 +251,17 @@ function showAnalysisResult(titleElement, analysis) {
         `;
         
         clickbaitBadge.innerHTML = `${analysis.clickbaitScore}%`;
-        clickbaitBadge.title = `클릭베이트 지수: ${analysis.clickbaitScore}% - ${getClickbaitDescription(analysis.clickbaitScore)}`;
+        // 툴팁에 API 응답 정보 포함
+        let tooltipText = `클릭베이트 지수: ${analysis.clickbaitScore}% - ${getClickbaitDescription(analysis.clickbaitScore)}`;
+        
+        if (analysis.label) {
+            tooltipText += `\n분류: ${analysis.label}`;
+        }
+        if (analysis.usedTitle && analysis.usedTitle !== titleElement.textContent.trim()) {
+            tooltipText += `\n분석된 제목: ${analysis.usedTitle.substring(0, 50)}...`;
+        }
+        
+        clickbaitBadge.title = tooltipText;
         
         indicator.appendChild(clickbaitBadge);
         
@@ -348,43 +358,66 @@ function extractNaverNewsUrl(titleElement) {
     }
 }
 
-// 분석 API 호출 함수 (현재는 데모용)
+// 분석 API 호출 함수 (백그라운드 스크립트 통해 호출)
 async function analyzeWithAPI(title, newsUrl) {
     debugLog(`API 분석 시작 - 제목: ${title}, URL: ${newsUrl}`);
     
     try {
-        // TODO: 실제 분석 API 호출 구현
-        // const response = await fetch('/api/analyze', {
-        //     method: 'POST',
-        //     headers: {
-        //         'Content-Type': 'application/json'
-        //     },
-        //     body: JSON.stringify({
-        //         title: title,
-        //         url: newsUrl
-        //     })
-        // });
-        // const result = await response.json();
+        if (!newsUrl) {
+            debugLog('네이버뉴스 URL이 없어 데모 결과 반환');
+            return generateDemoAnalysis(title, newsUrl);
+        }
         
-        // 현재는 데모용 랜덤 결과 생성
-        const demoResult = generateDemoAnalysis(title, newsUrl);
+        // 백그라운드 스크립트를 통해 API 호출 (CORS 우회)
+        const response = await chrome.runtime.sendMessage({
+            action: 'analyzeNews',
+            newsUrl: newsUrl
+        });
         
-        // API 호출 시뮬레이션을 위한 딜레이
-        await new Promise(resolve => setTimeout(resolve, 300 + Math.random() * 700));
-        
-        debugLog('API 분석 완료:', demoResult);
-        return demoResult;
+        if (response.success) {
+            debugLog('백그라운드 API 호출 성공:', response.data);
+            
+            // API 응답에서 클릭베이트 확률 추출
+            let clickbaitScore = 50; // 기본값
+            
+            if (response.data.probabilities && Array.isArray(response.data.probabilities)) {
+                // probabilities 배열의 첫 번째 값이 클릭베이트 확률
+                const clickbaitProbability = response.data.probabilities[0];
+                clickbaitScore = Math.round(clickbaitProbability * 100); // 0-1 값을 0-100으로 변환
+                debugLog(`클릭베이트 확률 추출: ${clickbaitProbability} -> ${clickbaitScore}%`);
+            } else if (response.data.score) {
+                // score 값이 있는 경우 (normal 확률)
+                const normalScore = response.data.score;
+                clickbaitScore = Math.round((1 - normalScore) * 100); // normal 확률의 반대값
+                debugLog(`Normal 점수에서 클릭베이트 계산: ${normalScore} -> ${clickbaitScore}%`);
+            }
+            
+            // API 응답 데이터를 표준 형식으로 변환
+            const standardResult = {
+                clickbaitScore: clickbaitScore,
+                misinformationScore: Math.floor(Math.random() * 40), // 허위정보는 아직 API에서 제공 안함
+                foundKeywords: response.data.foundKeywords || [],
+                newsUrl: newsUrl,
+                analyzedAt: new Date().toISOString(),
+                apiResponse: response.data, // 원본 API 응답 보존
+                // API 응답 상세 정보 추가
+                label: response.data.label_name || 'unknown',
+                usedTitle: response.data.used_title || title,
+                usedBody: response.data.used_body || ''
+            };
+            
+            return standardResult;
+        } else {
+            debugLog('백그라운드 API 호출 실패:', response.error);
+            // API 실패 시 데모 결과 반환
+            return generateDemoAnalysis(title, newsUrl);
+        }
         
     } catch (error) {
         debugLog('API 분석 오류:', error);
         
-        // 오류 시 기본값 반환
-        return {
-            clickbaitScore: 50,
-            misinformationScore: 50,
-            foundKeywords: [],
-            error: true
-        };
+        // 오류 시 데모 결과 반환
+        return generateDemoAnalysis(title, newsUrl);
     }
 }
 

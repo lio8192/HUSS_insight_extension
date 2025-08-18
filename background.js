@@ -57,9 +57,60 @@ async function getSettings() {
     }
 }
 
-// 메시지 처리 (필요한 경우를 위해 최소한으로 유지)
+// API 호출 함수 (CORS 우회를 위해 백그라운드에서 실행)
+async function callAnalysisAPI(newsUrl) {
+    try {
+        console.log('백그라운드에서 API 호출 시작:', newsUrl);
+        
+        const response = await fetch('http://210.119.33.7:4610/predict', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                url: newsUrl
+            })
+        });
+        
+        if (!response.ok) {
+            throw new Error(`API 호출 실패: ${response.status} ${response.statusText}`);
+        }
+        
+        const result = await response.json();
+        console.log('API 응답 성공:', result);
+        
+        return {
+            success: true,
+            data: result
+        };
+        
+    } catch (error) {
+        console.error('API 호출 오류:', error);
+        
+        return {
+            success: false,
+            error: error.message,
+            // 오류 시 기본값 반환
+            data: {
+                clickbaitScore: 50,
+                misinformationScore: 50,
+                foundKeywords: [],
+                error: true
+            }
+        };
+    }
+}
+
+// 메시지 처리 (API 호출 기능 추가)
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     switch (request.action) {
+        case 'analyzeNews':
+            // 뉴스 분석 API 호출 (백그라운드에서 실행)
+            callAnalysisAPI(request.newsUrl).then(result => {
+                sendResponse(result);
+            });
+            return true; // 비동기 응답
+            
         case 'saveAnalysis':
             saveAnalysisResult(request.data);
             sendResponse({ success: true });
