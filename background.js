@@ -2,7 +2,7 @@
 
 // 익스텐션 설치 시 초기화
 chrome.runtime.onInstalled.addListener(() => {
-    console.log('HUSS 네이버 뉴스 분석기가 설치되었습니다.');
+    console.log('HUSS 뉴스 분석기가 설치되었습니다.');
     
     // 기본 설정 저장
     chrome.storage.local.set({

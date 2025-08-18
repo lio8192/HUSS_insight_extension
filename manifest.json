@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "HUSS - 네이버 뉴스 클릭베이트 분석기",
+  "name": "HUSS - 뉴스 클릭베이트 분석기",
   "version": "1.0",
-  "description": "네이버 뉴스의 클릭베이트 지수를 실시간으로 분석하여 표시합니다.",
+  "description": "뉴스의 클릭베이트 지수를 실시간으로 분석하여 표시합니다.",
   "permissions": [
     "storage"
   ],
