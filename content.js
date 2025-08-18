@@ -103,44 +103,62 @@ function analyzeNewsArticles() {
     
     debugLog(`총 ${titleElements.length}개의 뉴스 제목 분석 시작`);
     
-    titleElements.forEach((titleElement, index) => {
-        try {
-            // 이미 분석된 요소인지 확인
-            if (titleElement.querySelector('.huss-indicator')) {
-                debugLog(`이미 분석된 제목 스킵: ${index}`);
-                return;
-            }
-            
-            const title = titleElement.textContent.trim();
-            if (title && title.length > 5) { // 최소 길이 확인
-                debugLog(`분석 시작 [${index}]: ${title.substring(0, 30)}...`);
-                
-                // 로딩 인디케이터 표시
-                showLoadingIndicator(titleElement);
-                
-                            // 네이버뉴스 링크 추출 및 분석 수행
-            setTimeout(async () => {
-                try {
-                    // 네이버뉴스 링크 추출
-                    const newsUrl = extractNaverNewsUrl(titleElement);
-                    debugLog(`네이버뉴스 URL 추출 [${index}]:`, newsUrl);
-                    
-                    // 분석 API 호출 (현재는 데모용 랜덤 결과)
-                    const analysis = await analyzeWithAPI(title, newsUrl);
-                    debugLog(`분석 완료 [${index}]:`, analysis);
-                    showAnalysisResult(titleElement, analysis);
-                } catch (error) {
-                    debugLog(`분석 오류 [${index}]:`, error);
-                    removeLoadingIndicator(titleElement);
+            titleElements.forEach((titleElement, index) => {
+            try {
+                // 이미 분석된 요소인지 더 강력하게 확인
+                if (titleElement.querySelector('.huss-indicator') || 
+                    titleElement.hasAttribute('data-huss-analyzed') ||
+                    titleElement.closest('[data-huss-analyzed]')) {
+                    debugLog(`이미 분석된 제목 스킵: ${index}`);
+                    return;
                 }
-            }, Math.random() * 1000 + 500);
-            } else {
-                debugLog(`제목이 너무 짧음 [${index}]: "${title}"`);
+                
+                const title = titleElement.textContent.trim();
+                if (title && title.length > 5) { // 최소 길이 확인
+                    debugLog(`분석 시작 [${index}]: ${title.substring(0, 30)}...`);
+                    
+                    // 분석 중임을 표시 (중복 방지)
+                    titleElement.setAttribute('data-huss-analyzing', 'true');
+                    
+                    // 로딩 인디케이터 표시
+                    showLoadingIndicator(titleElement);
+                    
+                    // 네이버뉴스 링크 추출 및 분석 수행
+                    setTimeout(async () => {
+                        try {
+                            // 분석 중 상태 재확인 (중복 방지)
+                            if (titleElement.hasAttribute('data-huss-analyzed')) {
+                                debugLog(`분석 중 중복 감지, 건너뜀 [${index}]`);
+                                removeLoadingIndicator(titleElement);
+                                return;
+                            }
+                            
+                            // 네이버뉴스 링크 추출
+                            const newsUrl = extractNaverNewsUrl(titleElement);
+                            debugLog(`네이버뉴스 URL 추출 [${index}]:`, newsUrl);
+                            
+                            // 분석 API 호출
+                            const analysis = await analyzeWithAPI(title, newsUrl);
+                            debugLog(`분석 완료 [${index}]:`, analysis);
+                            
+                            // 분석 완료 표시
+                            titleElement.setAttribute('data-huss-analyzed', 'true');
+                            titleElement.removeAttribute('data-huss-analyzing');
+                            
+                            showAnalysisResult(titleElement, analysis);
+                        } catch (error) {
+                            debugLog(`분석 오류 [${index}]:`, error);
+                            titleElement.removeAttribute('data-huss-analyzing');
+                            removeLoadingIndicator(titleElement);
+                        }
+                    }, Math.random() * 1000 + 500);
+                } else {
+                    debugLog(`제목이 너무 짧음 [${index}]: "${title}"`);
+                }
+            } catch (error) {
+                debugLog(`요소 처리 오류 [${index}]:`, error);
             }
-        } catch (error) {
-            debugLog(`요소 처리 오류 [${index}]:`, error);
-        }
-    });
+        });
 }
 
 function showLoadingIndicator(titleElement) {
@@ -151,15 +169,18 @@ function showLoadingIndicator(titleElement) {
         const loadingBadge = document.createElement('span');
         loadingBadge.style.cssText = `
             display: inline-block;
-            padding: 2px 6px;
-            border-radius: 8px;
-            font-size: 10px;
-            font-weight: 500;
+            padding: 4px 8px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
             color: white;
             background: #6b7280;
-            margin-left: 4px;
+            margin-left: 6px;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            vertical-align: middle;
+            vertical-align: top;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
         `;
         loadingBadge.innerHTML = '분석중';
         
@@ -218,9 +239,15 @@ function showAnalysisResult(titleElement, analysis) {
             return;
         }
         
-        // 분석 결과 표시
+        // 분석 결과 표시 (제목 잘림 방지를 위한 레이아웃 개선)
         const indicator = document.createElement('span');
         indicator.className = 'huss-indicator';
+        indicator.style.cssText = `
+            display: inline-flex;
+            align-items: flex-start;
+            margin-left: 8px;
+            flex-shrink: 0;
+        `;
         
         const clickbaitLevel = getScoreLevel(analysis.clickbaitScore);
         const misinfoLevel = getScoreLevel(analysis.misinformationScore);
@@ -238,16 +265,19 @@ function showAnalysisResult(titleElement, analysis) {
         
         clickbaitBadge.style.cssText = `
             display: inline-block;
-            padding: 2px 6px;
-            border-radius: 8px;
-            font-size: 10px;
-            font-weight: 500;
+            padding: 4px 8px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
             color: white;
             background: ${clickbaitColor};
-            margin-left: 4px;
+            margin-left: 6px;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             cursor: help;
-            vertical-align: middle;
+            vertical-align: top;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
         `;
         
         clickbaitBadge.innerHTML = `${analysis.clickbaitScore}%`;
@@ -264,6 +294,26 @@ function showAnalysisResult(titleElement, analysis) {
         clickbaitBadge.title = tooltipText;
         
         indicator.appendChild(clickbaitBadge);
+        
+        // 제목 컨테이너의 레이아웃 개선 (제목 잘림 방지)
+        const titleContainer = titleElement.parentElement;
+        if (titleContainer) {
+            // 부모 컨테이너를 flex로 설정하여 제목과 인디케이터가 함께 표시되도록
+            titleContainer.style.cssText = `
+                display: flex !important;
+                align-items: flex-start !important;
+                flex-wrap: nowrap !important;
+                width: 100% !important;
+            `;
+            
+            // 제목 요소가 줄어들 수 있도록 설정
+            titleElement.style.cssText = `
+                flex: 1 1 auto !important;
+                min-width: 0 !important;
+                word-wrap: break-word !important;
+                overflow-wrap: break-word !important;
+            `;
+        }
         
         titleElement.appendChild(indicator);
         debugLog('분석 결과 표시 완료');
