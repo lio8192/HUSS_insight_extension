@@ -146,11 +146,18 @@ function analyzeNewsArticles() {
                             titleElement.removeAttribute('data-huss-analyzing');
                             
                             showAnalysisResult(titleElement, analysis);
-                        } catch (error) {
-                            debugLog(`분석 오류 [${index}]:`, error);
-                            titleElement.removeAttribute('data-huss-analyzing');
-                            removeLoadingIndicator(titleElement);
-                        }
+                                } catch (error) {
+            debugLog(`분석 오류 [${index}]:`, error);
+            titleElement.removeAttribute('data-huss-analyzing');
+            
+            // 오류 시 분석 실패 표시
+            showAnalysisFailure(titleElement, {
+                failed: true,
+                reason: 'ANALYSIS_ERROR',
+                message: '분석 오류',
+                error: error.message
+            });
+        }
                     }, Math.random() * 1000 + 500);
                 } else {
                     debugLog(`제목이 너무 짧음 [${index}]: "${title}"`);
@@ -222,6 +229,77 @@ function removeLoadingIndicator(titleElement) {
     }
 }
 
+// 분석 실패 표시 함수
+function showAnalysisFailure(titleElement, failureInfo) {
+    try {
+        debugLog('분석 실패 표시:', failureInfo);
+        
+        // 기존 로딩 인디케이터 제거
+        removeLoadingIndicator(titleElement);
+        
+        // 분석 완료 표시 (실패도 완료로 간주)
+        titleElement.setAttribute('data-huss-analyzed', 'true');
+        titleElement.removeAttribute('data-huss-analyzing');
+        
+        // 실패 인디케이터 생성
+        const indicator = document.createElement('span');
+        indicator.className = 'huss-indicator';
+        indicator.style.cssText = `
+            display: inline-flex;
+            align-items: flex-start;
+            margin-left: 8px;
+            flex-shrink: 0;
+            flex-basis: auto;
+            max-width: none;
+            position: relative;
+            z-index: 1000;
+        `;
+        
+        const failureBadge = document.createElement('span');
+        failureBadge.style.cssText = `
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: white;
+            background: #6b7280;
+            margin-left: 6px;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            cursor: help;
+            vertical-align: top;
+            white-space: nowrap;
+            flex-shrink: 0;
+            flex-basis: auto;
+            max-width: none;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            position: relative;
+            z-index: 999;
+        `;
+        
+        failureBadge.innerHTML = '분석실패';
+        
+        // 실패 사유를 툴팁으로 표시
+        let tooltipText = `분석 실패: ${failureInfo.message}`;
+        if (failureInfo.reason) {
+            tooltipText += `\n사유: ${failureInfo.reason}`;
+        }
+        if (failureInfo.error) {
+            tooltipText += `\n상세: ${failureInfo.error}`;
+        }
+        
+        failureBadge.title = tooltipText;
+        
+        indicator.appendChild(failureBadge);
+        titleElement.appendChild(indicator);
+        
+        debugLog('분석 실패 표시 완료');
+        
+    } catch (error) {
+        debugLog('분석 실패 표시 오류:', error);
+    }
+}
+
 function showAnalysisResult(titleElement, analysis) {
     try {
         debugLog('분석 결과 표시 시작:', analysis);
@@ -233,9 +311,21 @@ function showAnalysisResult(titleElement, analysis) {
             debugLog('기존 인디케이터 제거됨');
         }
         
+        // 분석 실패 처리
+        if (analysis.failed) {
+            debugLog('분석 실패:', analysis);
+            showAnalysisFailure(titleElement, analysis);
+            return;
+        }
+        
         // 분석 결과 검증
-        if (!analysis || typeof analysis.clickbaitScore === 'undefined' || typeof analysis.misinformationScore === 'undefined') {
+        if (!analysis || typeof analysis.clickbaitScore === 'undefined') {
             debugLog('분석 결과가 유효하지 않음:', analysis);
+            showAnalysisFailure(titleElement, {
+                failed: true,
+                reason: 'INVALID_RESULT',
+                message: '결과 오류'
+            });
             return;
         }
         
@@ -389,10 +479,15 @@ function showAnalysisResult(titleElement, analysis) {
         // 분석 결과를 히스토리에 저장 (네이버뉴스 URL 포함)
         saveToHistory(titleElement.textContent.trim(), analysis.clickbaitScore, analysis.newsUrl);
         
-    } catch (error) {
-        debugLog('분석 결과 표시 오류:', error);
-        removeLoadingIndicator(titleElement);
-    }
+            } catch (error) {
+            debugLog('분석 결과 표시 오류:', error);
+            showAnalysisFailure(titleElement, {
+                failed: true,
+                reason: 'DISPLAY_ERROR',
+                message: '표시 오류',
+                error: error.message
+            });
+        }
 }
 
 function observePageChanges() {
@@ -425,55 +520,170 @@ function observePageChanges() {
     });
 }
 
-// 네이버뉴스 URL 추출 함수
+// 네이버뉴스 URL 추출 함수 (연예뉴스 포함 개선 버전)
 function extractNaverNewsUrl(titleElement) {
     try {
-        // 제목 요소에서 상위로 올라가면서 뉴스 컨테이너 찾기
-        let currentElement = titleElement;
-        let newsContainer = null;
+        debugLog('URL 추출 시작, 제목 요소:', titleElement);
         
-        // 최대 10단계까지 상위 요소 탐색
-        for (let i = 0; i < 10; i++) {
+        // 1단계: 제목 요소 자체에서 링크 찾기
+        let naverNewsUrl = findNaverNewsLink(titleElement);
+        if (naverNewsUrl) {
+            debugLog('제목 요소에서 직접 링크 발견:', naverNewsUrl);
+            return naverNewsUrl;
+        }
+        
+        // 2단계: 제목의 상위 요소들에서 링크 찾기 (더 넓은 범위)
+        let currentElement = titleElement;
+        for (let i = 0; i < 15; i++) { // 15단계까지 확장
             currentElement = currentElement.parentElement;
             if (!currentElement) break;
             
-            // 네이버뉴스 링크가 포함된 Profile 컴포넌트 찾기
-            const profileElement = currentElement.querySelector('[data-sds-comp="Profile"]');
-            if (profileElement) {
-                newsContainer = profileElement;
-                break;
+            debugLog(`상위 요소 탐색 [${i}]:`, currentElement.className || currentElement.tagName);
+            
+            // 현재 요소에서 네이버뉴스 링크 찾기
+            naverNewsUrl = findNaverNewsLink(currentElement);
+            if (naverNewsUrl) {
+                debugLog(`상위 요소 [${i}]에서 링크 발견:`, naverNewsUrl);
+                return naverNewsUrl;
+            }
+            
+            // 형제 요소들에서도 찾기
+            if (currentElement.parentElement) {
+                const siblings = currentElement.parentElement.children;
+                for (let sibling of siblings) {
+                    if (sibling !== currentElement) {
+                        naverNewsUrl = findNaverNewsLink(sibling);
+                        if (naverNewsUrl) {
+                            debugLog(`형제 요소에서 링크 발견:`, naverNewsUrl);
+                            return naverNewsUrl;
+                        }
+                    }
+                }
             }
         }
         
-        if (!newsContainer) {
-            debugLog('뉴스 컨테이너를 찾을 수 없음');
-            return null;
-        }
-        
-        // 네이버뉴스 링크 추출 (여러 패턴 시도)
-        const naverNewsSelectors = [
-            'a[href*="n.news.naver.com"]',           // 네이버뉴스 직접 링크
-            'a[href*="news.naver.com"]',             // 네이버뉴스 일반 링크
-            'a[href*="naver.com"][href*="news"]',    // 네이버 뉴스 포함 링크
-            'a[href*="mnews"]'                       // 모바일 뉴스 링크
-        ];
-        
-        let naverNewsUrl = null;
-        for (const selector of naverNewsSelectors) {
-            const linkElement = newsContainer.querySelector(selector);
-            if (linkElement && linkElement.href) {
-                naverNewsUrl = linkElement.href;
-                debugLog(`네이버뉴스 링크 발견 (${selector}):`, naverNewsUrl);
-                break;
+        // 3단계: 전체 뉴스 아이템 컨테이너에서 찾기
+        const newsItemContainer = findNewsItemContainer(titleElement);
+        if (newsItemContainer) {
+            debugLog('뉴스 아이템 컨테이너 발견:', newsItemContainer);
+            naverNewsUrl = findNaverNewsLink(newsItemContainer);
+            if (naverNewsUrl) {
+                debugLog('뉴스 아이템 컨테이너에서 링크 발견:', naverNewsUrl);
+                return naverNewsUrl;
             }
         }
         
-        return naverNewsUrl;
+        debugLog('네이버뉴스 URL을 찾을 수 없음');
+        return null;
         
     } catch (error) {
         debugLog('네이버뉴스 URL 추출 오류:', error);
         return null;
     }
+}
+
+// 네이버뉴스 링크 찾기 헬퍼 함수 (연예뉴스 지원 강화)
+function findNaverNewsLink(element) {
+    if (!element || !element.querySelector) return null;
+    
+    // 1단계: 특정 선택자로 네이버뉴스 링크 찾기
+    const naverNewsSelectors = [
+        'a[href*="n.news.naver.com"]',              // 네이버뉴스 직접 링크
+        'a[href*="news.naver.com"]',                // 네이버뉴스 일반 링크  
+        'a[href*="naver.com"][href*="news"]',       // 네이버 뉴스 포함 링크
+        'a[href*="mnews"]',                         // 모바일 뉴스 링크
+        'a[href*="naver.com"][href*="article"]',    // 기사 링크
+        'a[href*="media.naver.com"]',               // 미디어 네이버 링크
+        'a[href*="entertain.naver.com"]',           // 연예 뉴스 링크
+        'a[href*="sports.naver.com"]',              // 스포츠 뉴스 링크
+        '.sds-comps-profile-info-subtext a[href*="naver.com"]'  // 프로필 정보의 네이버 링크
+    ];
+    
+    for (const selector of naverNewsSelectors) {
+        const linkElement = element.querySelector(selector);
+        if (linkElement && linkElement.href) {
+            debugLog(`링크 발견 (${selector}):`, linkElement.href);
+            return linkElement.href;
+        }
+    }
+    
+    // 2단계: profile-info-subtext 내의 링크 특별 검사
+    const profileSubtextElements = element.querySelectorAll('.sds-comps-profile-info-subtext');
+    for (const subtextElement of profileSubtextElements) {
+        const links = subtextElement.querySelectorAll('a[href]');
+        for (const link of links) {
+            if (link.href && link.href.includes('naver.com')) {
+                debugLog('프로필 정보에서 네이버 링크 발견:', link.href);
+                // 연예뉴스, 스포츠뉴스, 일반뉴스 등 모든 네이버 도메인 허용
+                if (link.href.includes('entertain.naver.com') || 
+                    link.href.includes('sports.naver.com') ||
+                    link.href.includes('news.naver.com') ||
+                    link.href.includes('n.news.naver.com') ||
+                    link.href.includes('media.naver.com')) {
+                    return link.href;
+                }
+            }
+        }
+    }
+    
+    // 3단계: 모든 a 태그를 검사해서 네이버 관련 링크 찾기 (확장된 패턴)
+    const allLinks = element.querySelectorAll('a[href]');
+    for (const link of allLinks) {
+        const href = link.href;
+        if (href && href.includes('naver.com')) {
+            // 연예, 스포츠, 뉴스 등 다양한 네이버 서비스 링크 허용
+            if (href.includes('entertain.naver.com') ||
+                href.includes('sports.naver.com') ||
+                href.includes('news.naver.com') ||
+                href.includes('n.news.naver.com') ||
+                href.includes('media.naver.com') ||
+                (href.includes('news') || href.includes('article') || href.includes('mnews'))) {
+                debugLog('일반 a 태그에서 네이버 뉴스 링크 발견:', href);
+                return href;
+            }
+        }
+    }
+    
+    return null;
+}
+
+// 뉴스 아이템 컨테이너 찾기 함수
+function findNewsItemContainer(titleElement) {
+    let currentElement = titleElement;
+    
+    // 뉴스 아이템을 나타내는 클래스나 속성 패턴들
+    const newsItemIndicators = [
+        'news',
+        'article', 
+        'item',
+        'card',
+        'story',
+        'content',
+        'fender',
+        'sds-comps'
+    ];
+    
+    for (let i = 0; i < 10; i++) {
+        currentElement = currentElement.parentElement;
+        if (!currentElement) break;
+        
+        const className = currentElement.className || '';
+        const hasNewsIndicator = newsItemIndicators.some(indicator => 
+            className.toLowerCase().includes(indicator)
+        );
+        
+        if (hasNewsIndicator) {
+            debugLog(`뉴스 컨테이너 후보 발견 [${i}]:`, className);
+            
+            // 이 컨테이너가 충분히 큰지 확인 (여러 요소를 포함)
+            const childCount = currentElement.children.length;
+            if (childCount >= 2) {
+                return currentElement;
+            }
+        }
+    }
+    
+    return null;
 }
 
 // 분석 API 호출 함수 (백그라운드 스크립트 통해 호출)
@@ -482,21 +692,53 @@ async function analyzeWithAPI(title, newsUrl) {
     
     try {
         if (!newsUrl) {
-            debugLog('네이버뉴스 URL이 없어 데모 결과 반환');
-            return generateDemoAnalysis(title, newsUrl);
+            debugLog('네이버뉴스 URL이 없어 분석 실패 처리');
+            return {
+                failed: true,
+                reason: 'URL_NOT_FOUND',
+                message: 'URL 없음'
+            };
         }
         
         // 백그라운드 스크립트를 통해 API 호출 (CORS 우회)
+        debugLog('백그라운드로 API 요청 전송:', {
+            action: 'analyzeNews',
+            newsUrl: newsUrl
+        });
+        
         const response = await chrome.runtime.sendMessage({
             action: 'analyzeNews',
             newsUrl: newsUrl
         });
         
+        debugLog('백그라운드로부터 응답 받음:', {
+            success: response.success,
+            hasData: !!response.data,
+            dataKeys: response.data ? Object.keys(response.data) : [],
+            error: response.error
+        });
+        
         if (response.success) {
             debugLog('백그라운드 API 호출 성공:', response.data);
+            debugLog('API 응답 데이터 분석:', {
+                probabilities: response.data.probabilities,
+                score: response.data.score,
+                label: response.data.label,
+                label_name: response.data.label_name,
+                used_title: response.data.used_title,
+                classes: response.data.classes
+            });
             
             // API 응답에서 클릭베이트 확률 추출
             let clickbaitScore = 50; // 기본값
+            
+            debugLog('클릭베이트 점수 계산 시작:', {
+                hasProbabilities: !!(response.data.probabilities && Array.isArray(response.data.probabilities)),
+                probabilitiesLength: response.data.probabilities ? response.data.probabilities.length : 0,
+                probabilities: response.data.probabilities,
+                hasScore: !!response.data.score,
+                score: response.data.score
+            });
             
             if (response.data.probabilities && Array.isArray(response.data.probabilities)) {
                 // probabilities 배열의 첫 번째 값이 클릭베이트 확률
@@ -508,6 +750,8 @@ async function analyzeWithAPI(title, newsUrl) {
                 const normalScore = response.data.score;
                 clickbaitScore = Math.round((1 - normalScore) * 100); // normal 확률의 반대값
                 debugLog(`Normal 점수에서 클릭베이트 계산: ${normalScore} -> ${clickbaitScore}%`);
+            } else {
+                debugLog('클릭베이트 점수 계산 실패: probabilities와 score 모두 없음, 기본값 사용:', clickbaitScore);
             }
             
             // API 응답 데이터를 표준 형식으로 변환
@@ -524,18 +768,38 @@ async function analyzeWithAPI(title, newsUrl) {
                 usedBody: response.data.used_body || ''
             };
             
+            debugLog('API 분석 완료 - 최종 결과:', {
+                clickbaitScore: standardResult.clickbaitScore,
+                misinformationScore: standardResult.misinformationScore,
+                newsUrl: standardResult.newsUrl,
+                label: standardResult.label,
+                usedTitle: standardResult.usedTitle,
+                analyzedAt: standardResult.analyzedAt,
+                originalApiResponse: response.data
+            });
+            
             return standardResult;
         } else {
             debugLog('백그라운드 API 호출 실패:', response.error);
-            // API 실패 시 데모 결과 반환
-            return generateDemoAnalysis(title, newsUrl);
+            // API 실패 시 분석 실패 반환
+            return {
+                failed: true,
+                reason: 'API_ERROR',
+                message: 'API 오류',
+                error: response.error
+            };
         }
         
     } catch (error) {
         debugLog('API 분석 오류:', error);
         
-        // 오류 시 데모 결과 반환
-        return generateDemoAnalysis(title, newsUrl);
+        // 오류 시 분석 실패 반환
+        return {
+            failed: true,
+            reason: 'NETWORK_ERROR',
+            message: '네트워크 오류',
+            error: error.message
+        };
     }
 }
 

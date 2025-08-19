@@ -57,27 +57,69 @@ async function getSettings() {
     }
 }
 
-// API 호출 함수 (CORS 우회를 위해 백그라운드에서 실행)
+// API 호출 함수 (CORS 우회를 위해 백그라운드에서 실행) - 디버깅 로그 강화
 async function callAnalysisAPI(newsUrl) {
     try {
-        console.log('백그라운드에서 API 호출 시작:', newsUrl);
+        console.log('[HUSS API] 요청 시작:', {
+            url: 'http://210.119.33.7:4610/predict',
+            method: 'POST',
+            newsUrl: newsUrl,
+            timestamp: new Date().toISOString()
+        });
+
+        const requestBody = {
+            url: newsUrl
+        };
         
+        console.log('[HUSS API] 요청 본문:', requestBody);
+
         const response = await fetch('http://210.119.33.7:4610/predict', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify({
-                url: newsUrl
-            })
+            body: JSON.stringify(requestBody)
         });
-        
+
+        console.log('[HUSS API] 응답 상태:', {
+            status: response.status,
+            statusText: response.statusText,
+            ok: response.ok,
+            headers: Object.fromEntries(response.headers.entries())
+        });
+
         if (!response.ok) {
-            throw new Error(`API 호출 실패: ${response.status} ${response.statusText}`);
+            const errorText = await response.text();
+            console.error('[HUSS API] HTTP 오류 응답:', {
+                status: response.status,
+                statusText: response.statusText,
+                body: errorText
+            });
+            throw new Error(`API 호출 실패: ${response.status} ${response.statusText}, body: ${errorText}`);
         }
-        
+
         const result = await response.json();
-        console.log('API 응답 성공:', result);
+        
+        console.log('[HUSS API] 성공 응답:', {
+            data: result,
+            dataType: typeof result,
+            keys: Object.keys(result || {}),
+            timestamp: new Date().toISOString()
+        });
+
+        // 응답 데이터 구조 상세 로그
+        if (result) {
+            console.log('[HUSS API] 응답 데이터 상세:', {
+                label: result.label,
+                label_name: result.label_name,
+                score: result.score,
+                probabilities: result.probabilities,
+                classes: result.classes,
+                used_title: result.used_title,
+                used_body: result.used_body ? result.used_body.substring(0, 100) + '...' : null,
+                from_url: result.from_url
+            });
+        }
         
         return {
             success: true,
@@ -85,18 +127,16 @@ async function callAnalysisAPI(newsUrl) {
         };
         
     } catch (error) {
-        console.error('API 호출 오류:', error);
+        console.error('[HUSS API] 호출 실패:', {
+            error: error.message,
+            stack: error.stack,
+            newsUrl: newsUrl,
+            timestamp: new Date().toISOString()
+        });
         
         return {
             success: false,
-            error: error.message,
-            // 오류 시 기본값 반환
-            data: {
-                clickbaitScore: 50,
-                misinformationScore: 50,
-                foundKeywords: [],
-                error: true
-            }
+            error: error.message
         };
     }
 }
